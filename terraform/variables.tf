@@ -55,14 +55,18 @@ variable "app_port" {
   default     = 3000
 }
 
-variable "ssh_ingress_cidrs" {
-  description = "CIDR blocks allowed to reach SSH (port 22). Restrict this to your IP."
+variable "security_group_ids" {
+  description = <<-EOT
+    Security groups attached to the instance. Defaults to the existing
+    launch-wizard-1 group the instance was created with, so importing does
+    not change its networking.
+  EOT
   type        = list(string)
-  default     = ["0.0.0.0/0"]
+  default     = ["sg-0094635b8f042eab7"]
 }
 
-variable "app_ingress_cidrs" {
-  description = "CIDR blocks allowed to reach the app port."
-  type        = list(string)
-  default     = ["0.0.0.0/0"]
+variable "root_volume_size" {
+  description = "Root EBS volume size in GiB. Matches the existing instance (16)."
+  type        = number
+  default     = 16
 }

@@ -27,53 +27,26 @@ resource "aws_key_pair" "this" {
   public_key = file(var.public_key_path)
 }
 
-resource "aws_security_group" "app" {
-  name        = "${var.name}-sg"
-  description = "Allow SSH and the app port for ${var.name}"
-
-  ingress {
-    description = "SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = var.ssh_ingress_cidrs
-  }
-
-  ingress {
-    description = "App (${var.app_port})"
-    from_port   = var.app_port
-    to_port     = var.app_port
-    protocol    = "tcp"
-    cidr_blocks = var.app_ingress_cidrs
-  }
-
-  egress {
-    description = "All outbound"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    Name = "${var.name}-sg"
-  }
-}
-
+# The imported instance already has a security group (sg-0094635b8f042eab7,
+# "launch-wizard-1") that restricts SSH and the app port to specific IPs.
+# We reference it by ID rather than creating a new one, so adopting the
+# instance does not change its networking. To manage the firewall rules in
+# code later, import that SG into an aws_security_group resource and codify
+# its rules — see README.md.
 resource "aws_instance" "app" {
   ami                    = local.ami_id
   instance_type          = var.instance_type
   key_name               = var.key_name
-  vpc_security_group_ids = [aws_security_group.app.id]
+  vpc_security_group_ids = var.security_group_ids
 
   # Installs Docker + Compose and boots the app stack on first launch.
-  # NOTE: user_data only runs at initial launch. When importing an already
-  # running instance, Terraform records this value but does not re-run it;
-  # changing it later would force replacement, so it is ignored below.
+  # NOTE: user_data only runs at initial launch. On an imported, already
+  # running instance Terraform records this value but does not re-run it;
+  # it is ignored below so it never forces a replacement.
   user_data = file("${path.module}/user_data.sh")
 
   root_block_device {
-    volume_size = 20
+    volume_size = var.root_volume_size
     volume_type = "gp3"
   }
 
@@ -82,8 +55,9 @@ resource "aws_instance" "app" {
   }
 
   lifecycle {
-    # Avoid destructive diffs on an imported instance whose AMI/user_data
-    # differ from this config. Remove entries once config matches reality.
+    # Avoid destructive diffs on the imported instance. `ami` and `user_data`
+    # differ from the hand-created original; changing them would replace the
+    # instance. Remove entries here once config matches reality.
     ignore_changes = [ami, user_data]
   }
 }

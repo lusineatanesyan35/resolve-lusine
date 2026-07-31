@@ -18,7 +18,7 @@ output "app_url" {
   value       = "http://${aws_instance.app.public_ip}:${var.app_port}"
 }
 
-output "security_group_id" {
-  description = "ID of the app security group."
-  value       = aws_security_group.app.id
+output "security_group_ids" {
+  description = "Security groups attached to the instance."
+  value       = aws_instance.app.vpc_security_group_ids
 }

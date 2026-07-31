@@ -1,0 +1,13 @@
+# Local state and its backups (contains secrets — never commit)
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Variable files with real values
+terraform.tfvars
+*.auto.tfvars
+
+# Crash logs & plan output
+crash.log
+*.tfplan

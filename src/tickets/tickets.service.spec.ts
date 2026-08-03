@@ -12,6 +12,7 @@ describe('TicketsService', () => {
   let moduleRef: TestingModule;
   let service: TicketsService;
   let audit: AuditService;
+  let repo: TicketsRepository;
 
   beforeEach(async () => {
     moduleRef = await Test.createTestingModule({
@@ -30,6 +31,7 @@ describe('TicketsService', () => {
 
     service = moduleRef.get(TicketsService);
     audit = moduleRef.get(AuditService);
+    repo = moduleRef.get(TicketsRepository);
   });
 
   afterEach(async () => {
@@ -105,6 +107,82 @@ describe('TicketsService', () => {
       await expect(service.changeStatus('test', t.id, 'closed')).rejects.toThrow(
         expect.objectContaining({ message: expect.stringContaining('open') }),
       );
+    });
+  });
+
+  describe('reopen', () => {
+    const toResolved = async () => {
+      const t = await service.create('test', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('test', t.id, to);
+      }
+      return t;
+    };
+
+    const ageResolvedAt = async (id: string, days: number) => {
+      const ticket = await repo.findById(id);
+      ticket!.resolvedAt = new Date(
+        Date.now() - days * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      await repo.save(ticket!);
+    };
+
+    it('reopens a resolved ticket into the reopened status', async () => {
+      const t = await toResolved();
+      const reopened = await service.reopen('agent-1', t.id);
+      expect(reopened.status).toBe('reopened');
+      expect(reopened.resolvedAt).toBeNull();
+      expect(reopened.reopenCount).toBe(1);
+    });
+
+    it('allows a reopened ticket to be worked and resolved again', async () => {
+      const t = await toResolved();
+      await service.reopen('agent-1', t.id);
+      await service.changeStatus('test', t.id, 'in_progress');
+      await service.changeStatus('test', t.id, 'resolved');
+      expect((await service.findById(t.id)).status).toBe('resolved');
+    });
+
+    it('increments reopenCount across multiple reopens', async () => {
+      const t = await toResolved();
+      await service.reopen('agent-1', t.id);
+      await service.changeStatus('test', t.id, 'in_progress');
+      await service.changeStatus('test', t.id, 'resolved');
+      const twice = await service.reopen('agent-1', t.id);
+      expect(twice.reopenCount).toBe(2);
+    });
+
+    it('rejects reopening a closed ticket', async () => {
+      const t = await toResolved();
+      await service.changeStatus('test', t.id, 'closed');
+      await expect(service.reopen('agent-1', t.id)).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('reopens within the 7-day window', async () => {
+      const t = await toResolved();
+      await ageResolvedAt(t.id, 6);
+      const reopened = await service.reopen('agent-1', t.id);
+      expect(reopened.status).toBe('reopened');
+    });
+
+    it('rejects reopening after the 7-day window', async () => {
+      const t = await toResolved();
+      await ageResolvedAt(t.id, 8);
+      await expect(service.reopen('agent-1', t.id)).rejects.toThrow(
+        expect.objectContaining({ message: expect.stringContaining('window') }),
+      );
+    });
+
+    it('records a ticket.reopened audit entry with the count', async () => {
+      const t = await toResolved();
+      await service.reopen('agent-1', t.id);
+      const entries = await audit.list(t.id);
+      const last = entries[entries.length - 1];
+      expect(last.action).toBe('ticket.reopened');
+      expect(last.actor).toBe('agent-1');
+      expect(last.details).toEqual({ reopenCount: 1 });
     });
   });
 

@@ -17,8 +17,12 @@ export const ALLOWED_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
   in_progress: ['waiting_customer', 'resolved'],
   waiting_customer: ['in_progress'],
   resolved: ['closed'],
+  reopened: ['in_progress', 'resolved'],
   closed: [],
 };
+
+// resolved tickets may be reopened within this window; after it, they are final.
+export const REOPEN_WINDOW_DAYS = 7;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -64,6 +68,7 @@ export class TicketsService {
     ticket.createdAt = now;
     ticket.updatedAt = now;
     ticket.resolvedAt = null;
+    ticket.reopenCount = 0;
 
     await this.tickets.save(ticket);
     await this.audit.record(actor, 'ticket.created', ticket.id, {
@@ -92,6 +97,33 @@ export class TicketsService {
     await this.audit.record(actor, 'ticket.status_changed', ticket.id, {
       from,
       to,
+    });
+    return ticket;
+  }
+
+  async reopen(actor: string, id: string): Promise<Ticket> {
+    const ticket = await this.findById(id);
+    if (ticket.status !== 'resolved') {
+      throw new BadRequestException(
+        `only resolved tickets can be reopened; ticket is '${ticket.status}'`,
+      );
+    }
+    const resolvedAt = ticket.resolvedAt
+      ? new Date(ticket.resolvedAt).getTime()
+      : 0;
+    const ageMs = Date.now() - resolvedAt;
+    const windowMs = REOPEN_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+    if (ageMs > windowMs) {
+      throw new BadRequestException(
+        `reopen window of ${REOPEN_WINDOW_DAYS} days has passed; ticket is final`,
+      );
+    }
+    ticket.status = 'reopened';
+    ticket.resolvedAt = null;
+    ticket.reopenCount += 1;
+    await this.tickets.save(ticket);
+    await this.audit.record(actor, 'ticket.reopened', ticket.id, {
+      reopenCount: ticket.reopenCount,
     });
     return ticket;
   }

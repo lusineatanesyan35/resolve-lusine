@@ -12,6 +12,7 @@ export type TicketStatus =
   | 'in_progress'
   | 'waiting_customer'
   | 'resolved'
+  | 'reopened'
   | 'closed';
 
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
@@ -51,4 +52,7 @@ export class Ticket {
 
   @Column({ type: 'varchar', nullable: true })
   resolvedAt: string | null;
+
+  @Column({ type: 'int', default: 0 })
+  reopenCount: number;
 }

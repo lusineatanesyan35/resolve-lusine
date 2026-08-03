@@ -108,6 +108,55 @@ describe('TicketsService', () => {
     });
   });
 
+  describe('reopen', () => {
+    const toResolved = async () => {
+      const t = await service.create('test', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('test', t.id, to);
+      }
+      return t;
+    };
+
+    it('reopens a resolved ticket to open and clears resolvedAt', async () => {
+      const t = await toResolved();
+      const reopened = await service.reopen('agent-1', t.id, 'customer replied');
+      expect(reopened.status).toBe('open');
+      expect(reopened.resolvedAt).toBeNull();
+    });
+
+    it('reopens a closed ticket', async () => {
+      const t = await toResolved();
+      await service.changeStatus('test', t.id, 'closed');
+      const reopened = await service.reopen('agent-1', t.id, 'regression');
+      expect(reopened.status).toBe('open');
+    });
+
+    it('rejects reopening an open ticket', async () => {
+      const t = await service.create('test', valid);
+      await service.changeStatus('test', t.id, 'open');
+      await expect(service.reopen('agent-1', t.id, 'x')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('requires a reason', async () => {
+      const t = await toResolved();
+      await expect(service.reopen('agent-1', t.id, '  ')).rejects.toThrow(
+        expect.objectContaining({ message: expect.stringContaining('reason') }),
+      );
+    });
+
+    it('records a ticket.reopened audit entry', async () => {
+      const t = await toResolved();
+      await service.reopen('agent-1', t.id, 'customer replied');
+      const entries = await audit.list(t.id);
+      const last = entries[entries.length - 1];
+      expect(last.action).toBe('ticket.reopened');
+      expect(last.actor).toBe('agent-1');
+      expect(last.details).toEqual({ from: 'resolved', reason: 'customer replied' });
+    });
+  });
+
   describe('comments', () => {
     it('adds public and internal comments in order', async () => {
       const t = await service.create('test', valid);

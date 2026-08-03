@@ -96,6 +96,27 @@ export class TicketsService {
     return ticket;
   }
 
+  async reopen(actor: string, id: string, reason?: string): Promise<Ticket> {
+    const ticket = await this.findById(id);
+    if (ticket.status !== 'resolved' && ticket.status !== 'closed') {
+      throw new BadRequestException(
+        `only resolved or closed tickets can be reopened; ticket is '${ticket.status}'`,
+      );
+    }
+    if (!reason?.trim()) {
+      throw new BadRequestException('reason must be a non-empty string');
+    }
+    const from = ticket.status;
+    ticket.status = 'open';
+    ticket.resolvedAt = null;
+    await this.tickets.save(ticket);
+    await this.audit.record(actor, 'ticket.reopened', ticket.id, {
+      from,
+      reason: reason.trim(),
+    });
+    return ticket;
+  }
+
   async addComment(
     actor: string,
     id: string,

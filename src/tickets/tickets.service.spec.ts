@@ -90,6 +90,15 @@ describe('TicketsService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('reopens a resolved ticket back to open', async () => {
+      const t = await service.create('test', valid);
+      for (const to of ['open', 'in_progress', 'resolved']) {
+        await service.changeStatus('test', t.id, to);
+      }
+      const reopened = await service.changeStatus('test', t.id, 'open');
+      expect(reopened.status).toBe('open');
+    });
+
     it('rejects reopening a closed ticket', async () => {
       const t = await service.create('test', valid);
       for (const to of ['open', 'in_progress', 'resolved', 'closed']) {
